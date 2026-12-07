@@ -39,19 +39,19 @@ jobs:
           # (assets/*.b64) so the benchmark is fully self-contained and
           # reproducible — the live /sites/ host 403s anonymous CI, and an
           # external file host would expire. A blob may be raw gzip or
-          # base64(gzip); decode both, and tolerate a stray trailing marker by
-          # truncating base64 at the first non-alphabet character.
+          # base64(gzip); decode both, strip any stray trailing marker, and
+          # truncate base64 at the first non-alphabet character.
           mkdir -p assets
           python3 - <<'PY'
-          import base64, gzip, re, sys, os
+          import base64, gzip, re
           files = ["bench.html","bench-worker.js","force-worker.js","fa2-thread.js","bench-runner.mjs"]
           for f in files:
-              src = "assets/%s.b64" % f
-              raw = open(src, "rb").read()
+              raw = open("assets/%s.b64" % f, "rb").read()
               if raw[:2] == b"\x1f\x8b":
                   out = gzip.decompress(raw)
               else:
                   s = raw.decode("ascii", "ignore")
+                  s = re.sub(r"COMMAND_DONE_\w+", "", s)
                   m = re.match(r"[A-Za-z0-9+/=\s]*", s)
                   s = "".join(m.group(0).split())
                   s += "=" * ((4 - len(s) % 4) % 4)
