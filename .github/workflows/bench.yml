@@ -35,22 +35,30 @@ jobs:
 
       - name: Materialise the shipped v9 assets
         run: |
-          # The engine files are committed to this repo as base64(gzip) blobs
+          # The engine files are committed to this repo as gzip blobs
           # (assets/*.b64) so the benchmark is fully self-contained and
           # reproducible — the live /sites/ host 403s anonymous CI, and an
-          # external file host would expire. Each blob decodes to the exact
-          # bytes the live demo serves.
+          # external file host would expire. A blob may be raw gzip or
+          # base64(gzip); decode both, and tolerate a stray trailing marker by
+          # truncating base64 at the first non-alphabet character.
           mkdir -p assets
-          for f in bench.html bench-worker.js force-worker.js fa2-thread.js bench-runner.mjs; do
-            src="assets/$f.b64"
-            if [ "$(head -c2 "$src" | xxd -p)" = "1f8b" ]; then
-              gunzip -c "$src" > "assets/$f"
-            else
-              base64 -d "$src" | gunzip > "assets/$f"
-            fi
-            [ -s "assets/$f" ] || { echo "FAILED to decode $f"; exit 1; }
-            echo "$f: $(wc -c < "assets/$f") bytes"
-          done
+          python3 - <<'PY'
+          import base64, gzip, re, sys, os
+          files = ["bench.html","bench-worker.js","force-worker.js","fa2-thread.js","bench-runner.mjs"]
+          for f in files:
+              src = "assets/%s.b64" % f
+              raw = open(src, "rb").read()
+              if raw[:2] == b"\x1f\x8b":
+                  out = gzip.decompress(raw)
+              else:
+                  s = raw.decode("ascii", "ignore")
+                  m = re.match(r"[A-Za-z0-9+/=\s]*", s)
+                  s = "".join(m.group(0).split())
+                  s += "=" * ((4 - len(s) % 4) % 4)
+                  out = gzip.decompress(base64.b64decode(s))
+              open("assets/%s" % f, "wb").write(out)
+              print("%s: %d bytes" % (f, len(out)))
+          PY
           # sanity: real JS, not an error page or a sign-in redirect
           grep -q "fa2-mt-sab" assets/bench-worker.js || { echo "bench-worker.js is stale (no SAB engine)"; exit 1; }
           grep -q "sabInit" assets/fa2-thread.js || { echo "fa2-thread.js is stale (no SAB transport)"; exit 1; }
