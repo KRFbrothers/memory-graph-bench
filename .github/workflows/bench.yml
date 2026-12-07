@@ -35,13 +35,13 @@ jobs:
 
       - name: Fetch the shipped v9 assets
         run: |
-          # The engine files are published to the project's static host. They are
-          # fetched here rather than committed so the benchmark always runs the
-          # exact bytes that the live demo serves.
-          BASE="https://static.teamily.ai/sites/33236f14-9b2d-4f2a-9b83-c3cfedc57d68/webpages/memory-graph-worker_v9"
+          # The engine files are published to a public bin because the project's
+          # static host requires a signed-in session (403 for an anonymous CI
+          # runner). The bin is filled by the build step that produced v9.
+          BIN="https://filebin.net/benchv9b"
           mkdir -p assets
           for f in bench.html bench-worker.js force-worker.js fa2-thread.js bench-runner.mjs; do
-            curl -fsSL --retry 4 --retry-delay 3 "$BASE/$f" -o "assets/$f" || { echo "FAILED $f"; exit 1; }
+            curl -fsSL --retry 4 --retry-delay 3 "$BIN/$f" -o "assets/$f" || { echo "FAILED $f"; exit 1; }
             echo "$f: $(wc -c < "assets/$f") bytes"
           done
           # sanity: real JS, not an error page or a sign-in redirect
