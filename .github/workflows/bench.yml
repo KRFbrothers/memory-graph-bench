@@ -33,15 +33,22 @@ jobs:
           npm i playwright@1.49.1 --no-audit --no-fund
           npx playwright install --with-deps chromium
 
-      - name: Fetch the shipped v9 assets
+      - name: Materialise the shipped v9 assets
         run: |
-          # The engine files are published to a public bin because the project's
-          # static host requires a signed-in session (403 for an anonymous CI
-          # runner). The bin is filled by the build step that produced v9.
-          BIN="https://filebin.net/benchv9b"
+          # The engine files are committed to this repo as gzip blobs
+          # (assets/*.b64) so the benchmark is fully self-contained and
+          # reproducible — no dependency on an external file host that expires.
+          # A blob may be either raw gzip or base64(gzip); detect and decode
+          # both so the harness never breaks on encoding drift.
           mkdir -p assets
           for f in bench.html bench-worker.js force-worker.js fa2-thread.js bench-runner.mjs; do
-            curl -fsSL --retry 4 --retry-delay 3 "$BIN/$f" -o "assets/$f" || { echo "FAILED $f"; exit 1; }
+            src="assets/$f.b64"
+            if [ "$(head -c2 "$src" | xxd -p)" = "1f8b" ]; then
+              gunzip -c "$src" > "assets/$f"
+            else
+              base64 -d "$src" | gunzip > "assets/$f"
+            fi
+            [ -s "assets/$f" ] || { echo "FAILED to decode $f"; exit 1; }
             echo "$f: $(wc -c < "assets/$f") bytes"
           done
           # sanity: real JS, not an error page or a sign-in redirect
