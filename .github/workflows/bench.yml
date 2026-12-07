@@ -1,0 +1,64 @@
+name: Layout engine benchmark
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Report host
+        run: |
+          echo "nproc: $(nproc)"
+          echo "cores: $(grep -c ^processor /proc/cpuinfo)"
+          echo "model: $(grep -m1 'model name' /proc/cpuinfo)"
+          free -m
+
+      - name: Install Playwright chromium
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: |
+          npm init -y > /dev/null 2>&1 || true
+          npm i playwright@1.49.1 --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: Fetch shipped assets from the live static host
+        run: |
+          mkdir -p assets
+          BASE="https://static.teamily.ai/sites/33236f14-9b2d-4f2a-9b83-c3cfedc57d68/webpages/memory-graph-worker_v8"
+          for f in bench.html bench-worker.js force-worker.js fa2-thread.js; do
+            curl -fsSL "$BASE/$f" -o "assets/$f" || { echo "FAILED to fetch $f"; exit 1; }
+            echo "$f: $(wc -c < "assets/$f") bytes"
+          done
+          cp bench-runner.mjs assets/
+          ls -la assets/
+
+      - name: Run benchmark
+        working-directory: assets
+        run: node bench-runner.mjs --out results.json --sizes 1200,2000,3000 --threads 2,4,8 --reps 2
+
+      - name: Print summary
+        run: |
+          node -e '
+            const r = require("./assets/results.json");
+            console.log("osCores=" + r.environment.osCores + " hw=" + r.environment.hardwareConcurrency + " sab=" + r.environment.sharedArrayBuffer);
+            console.log("consoleErrors=" + r.consoleErrors.length);
+            for (const x of r.runs) {
+              console.log([x.n, x.engine, x.threads, x.tps, x.settleMs, x.ticks, x.tickP95, (x.quality||{}).overlaps, (x.quality||{}).score, x.error||""].join("\t"));
+            }
+          '
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bench-results
+          path: assets/results.json
+          retention-days: 30
