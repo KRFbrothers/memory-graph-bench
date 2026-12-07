@@ -5,12 +5,6 @@ on:
   push:
     branches: [main]
 
-env:
-  # The exact shipped v9 artifacts. These are the permanent /sites/ URLs the
-  # live demo serves, so the benchmark always runs the real engine files —
-  # no committed copies to drift, no external file host to expire.
-  ASSET_BASE: https://static.teamily.ai/sites/33236f14-9b2d-4f2a-9b83-c3cfedc57d68/webpages/memory-graph-worker_v9
-
 jobs:
   bench:
     # ubuntu-latest is a 4 vCPU runner. That is the minimum for the
@@ -39,12 +33,22 @@ jobs:
           npm i playwright@1.49.1 --no-audit --no-fund
           npx playwright install --with-deps chromium
 
-      - name: Fetch the shipped v9 assets
+      - name: Materialise the shipped v9 assets
         run: |
+          # The engine files are committed to this repo as base64(gzip) blobs
+          # (assets/*.b64) so the benchmark is fully self-contained and
+          # reproducible — the live /sites/ host 403s anonymous CI, and an
+          # external file host would expire. Each blob decodes to the exact
+          # bytes the live demo serves.
           mkdir -p assets
           for f in bench.html bench-worker.js force-worker.js fa2-thread.js bench-runner.mjs; do
-            curl -fsSL "$ASSET_BASE/$f" -o "assets/$f" || { echo "FAILED to fetch $f"; exit 1; }
-            [ -s "assets/$f" ] || { echo "EMPTY $f"; exit 1; }
+            src="assets/$f.b64"
+            if [ "$(head -c2 "$src" | xxd -p)" = "1f8b" ]; then
+              gunzip -c "$src" > "assets/$f"
+            else
+              base64 -d "$src" | gunzip > "assets/$f"
+            fi
+            [ -s "assets/$f" ] || { echo "FAILED to decode $f"; exit 1; }
             echo "$f: $(wc -c < "assets/$f") bytes"
           done
           # sanity: real JS, not an error page or a sign-in redirect
